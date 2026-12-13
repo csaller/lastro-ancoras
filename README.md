@@ -33,7 +33,7 @@ Este método fornece carimbo de terceiros e histórico público. Não é "à pro
 | Arquivo | O quê |
 |---|---|
 | `ancoras.jsonl` | Uma linha por âncora observada: `seq`, `ts`, `hash`, `pontaSeq`, `pontaHash`, `rodada`, `aleatoriedade`, `cadeiaDrand`, `coletadoEm`. Não repete linha quando nada mudou. |
-| `wayback.jsonl` | Uma linha por snapshot salvo no Wayback: `alvo`, `snapshot`, `coletadoEm`. |
+| `wayback.jsonl` | Uma linha por snapshot distinto no Wayback: `alvo`, `snapshot`, `coletadoEm`. A data real da captura é a que aparece na URL do `snapshot`. O Wayback reaproveita uma captura recente em vez de criar outra, então um pedido repetido em pouco tempo devolve o mesmo snapshot. |
 | `.github/workflows/coletar.yml` | Roda a cada 6 horas e sob demanda. Anexa a âncora nova, faz commit com o `GITHUB_TOKEN` e depois pede ao Wayback que salve os endpoints. |
 
 A coleta do hash vem primeiro. O Wayback é melhor esforço: se falhar ou limitar a chamada, o workflow só avisa no log e a coleta do hash continua valendo.

@@ -78,9 +78,14 @@ jobs:
             snapshot=${final#* }
             case "$snapshot" in
               https://web.archive.org/web/[0-9]*)
-                jq -cn --arg alvo "$alvo" --arg snapshot "$snapshot" --arg agora "$agora" \
-                  '{alvo: $alvo, snapshot: $snapshot, coletadoEm: $agora}' >> wayback.jsonl
-                echo "Wayback salvou $alvo em $snapshot"
+                # O Wayback reaproveita uma captura recente em vez de criar outra.
+                if grep -qF "\"$snapshot\"" wayback.jsonl; then
+                  echo "Wayback devolveu o snapshot já registrado de $alvo: $snapshot"
+                else
+                  jq -cn --arg alvo "$alvo" --arg snapshot "$snapshot" --arg agora "$agora" \
+                    '{alvo: $alvo, snapshot: $snapshot, coletadoEm: $agora}' >> wayback.jsonl
+                  echo "Wayback salvou $alvo em $snapshot"
+                fi
                 ;;
               *)
                 echo "::warning::Wayback não salvou $alvo (resposta: ${codigo:-sem resposta})"
