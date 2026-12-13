@@ -1,0 +1,101 @@
+name: coletar
+
+# Guarda a âncora pública do livro do Lastro neste repositório e pede ao
+# Internet Archive (Wayback Machine) que salve os endpoints públicos.
+# Roda na infraestrutura do GitHub: o sistema auditado não é quem publica.
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: coletar
+  cancel-in-progress: false
+
+env:
+  BASE: https://lastro.csaller.dev
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # A coleta vem primeiro: se falhar, o job falha.
+      - name: Coletar âncora
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --max-time 30 "$BASE/api/publico/ancora" -o ancora.json
+          agora=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          linha=$(jq -c --arg agora "$agora" '
+            .ultima
+            | select(. != null)
+            | {seq, ts, hash, pontaSeq, pontaHash, rodada, aleatoriedade, cadeiaDrand, coletadoEm: $agora}
+          ' ancora.json)
+          if [ -z "$linha" ]; then
+            echo "Sem âncora no livro ainda; nada a anexar."
+            exit 0
+          fi
+          hash=$(jq -r '.hash' <<<"$linha")
+          if ! [[ "$hash" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Hash fora do formato esperado: $hash"
+            exit 1
+          fi
+          if grep -qF "\"hash\":\"$hash\"" ancoras.jsonl; then
+            echo "Âncora $hash já registrada; nada a anexar."
+          else
+            echo "$linha" >> ancoras.jsonl
+            echo "Âncora nova: seq $(jq -r .seq <<<"$linha"), hash $hash"
+          fi
+
+      - name: Commit da âncora
+        run: |
+          set -euo pipefail
+          git config user.name "lastro-ancoras[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ancoras.jsonl
+          if git diff --cached --quiet; then
+            echo "Sem mudança em ancoras.jsonl."
+          else
+            git commit -m "chore: âncora seq $(tail -n1 ancoras.jsonl | jq -r .seq)"
+            git push
+          fi
+
+      # Melhor esforço: se o Wayback falhar ou limitar a chamada, só avisa no log.
+      - name: Salvar no Wayback Machine
+        continue-on-error: true
+        run: |
+          agora=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for caminho in /api/publico/ancora /api/publico/transparencia; do
+            alvo="$BASE$caminho"
+            final=$(curl -sS -L --max-time 120 --retry 2 -o /dev/null \
+              -w '%{http_code} %{url_effective}' "https://web.archive.org/save/$alvo") || final=""
+            codigo=${final%% *}
+            snapshot=${final#* }
+            case "$snapshot" in
+              https://web.archive.org/web/[0-9]*)
+                jq -cn --arg alvo "$alvo" --arg snapshot "$snapshot" --arg agora "$agora" \
+                  '{alvo: $alvo, snapshot: $snapshot, coletadoEm: $agora}' >> wayback.jsonl
+                echo "Wayback salvou $alvo em $snapshot"
+                ;;
+              *)
+                echo "::warning::Wayback não salvou $alvo (resposta: ${codigo:-sem resposta})"
+                ;;
+            esac
+          done
+
+      - name: Commit dos snapshots
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          git add wayback.jsonl
+          if git diff --cached --quiet; then
+            echo "Sem snapshot novo."
+          else
+            git commit -m "chore: snapshots do Wayback"
+            git push
+          fi
